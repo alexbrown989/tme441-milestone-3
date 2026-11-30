@@ -1,9 +1,13 @@
 /* Adapted from Team 9 M2 dead reckoning; retains midpoint integration. */
+// X forward, Y left, heading in radians; all relative to the initial pose.
 float poseX = 0.0f, poseY = 0.0f, poseTheta = 0.0f;
 long previousLeftTicks = 0, previousRightTicks = 0;
 bool odometryStarted = false;
 
-/** Wrap heading (radians) to [-pi, pi]. */
+/** Normalize heading to one revolution centered on zero.
+ * @param angle Heading in radians.
+ * @return Equivalent angle between -pi and pi radians.
+ */
 float wrapAngle(float angle) {
   while (angle > PI) angle -= 2.0f * PI;
   while (angle < -PI) angle += 2.0f * PI;
@@ -21,12 +25,15 @@ void resetOdometry() {
 void updateOdometry() {
   if (!odometryStarted) return;
   const long left = enc_l.read(), right = enc_r.read();
+  // Translate incremental encoder counts into wheel distances in cm.
   const float cmPerTick = PI * WHEEL_DIAMETER_CM / ENCODER_TICKS_PER_WHEEL_REV;
   const float dl = (left - previousLeftTicks) * cmPerTick;
   const float dr = (right - previousRightTicks) * cmPerTick;
   previousLeftTicks = left; previousRightTicks = right;
+  // Average wheel travel gives center displacement; difference gives rotation.
   const float ds = (dl + dr) / 2.0f;
   const float dt = (dr - dl) / TRACK_WIDTH_CM;
+  // Midpoint heading improves the position estimate during curved motion.
   poseX += ds * cosf(poseTheta + dt / 2.0f);
   poseY += ds * sinf(poseTheta + dt / 2.0f);
   poseTheta = wrapAngle(poseTheta + dt);

@@ -1,6 +1,7 @@
 /* Adapted from Team 9 M2 driving.ino: same wheel geometry and encoder control,
  * but reduced speed and shorter timeouts for the cardboard payload.
  */
+// Requested encoder speeds (ticks/sec) and acceleration/deceleration settings.
 const long MAX_SPEED_TICKS = 450L;
 const long MIN_SPEED_TICKS = 180L;
 const long ACCEL_STEP_TICKS = 30L;
@@ -14,7 +15,11 @@ void stopDriving() {
   updateOdometry(); resetPID();
 }
 
-/** Return a ramped wheel speed for remaining encoder ticks. */
+/** Select a speed that respects both acceleration and braking limits.
+ * @param remaining Encoder ticks still needed to reach the target.
+ * @param accelSpeed Current acceleration-limited speed in ticks/sec.
+ * @return Nonnegative requested speed in ticks/sec.
+ */
 long profiledSpeed(long remaining, long accelSpeed) {
   if (remaining <= 0) return 0;
   const long decelSpeed = remaining >= RAMP_DOWN_TICKS ? MAX_SPEED_TICKS :
@@ -22,9 +27,14 @@ long profiledSpeed(long remaining, long accelSpeed) {
   return min(accelSpeed, decelSpeed);
 }
 
-/** Move wheels by signed distances (cm); false on stall or timeout. */
+/** Move the wheels independently using encoder feedback.
+ * @param leftCm Signed left wheel travel in cm.
+ * @param rightCm Signed right wheel travel in cm.
+ * @return True on completion; false on timeout or encoder stall.
+ */
 bool moveWheels(float leftCm, float rightCm) {
   stopDriving();
+  // Convert the requested physical distance to an encoder count.
   const float ticksPerCm = ENCODER_TICKS_PER_WHEEL_REV / (PI * WHEEL_DIAMETER_CM);
   const long targetL = lroundf(fabsf(leftCm) * ticksPerCm);
   const long targetR = lroundf(fabsf(rightCm) * ticksPerCm);
@@ -35,6 +45,7 @@ bool moveWheels(float leftCm, float rightCm) {
   long bestL = 0, bestR = 0, accel = MIN_SPEED_TICKS;
   bool doneL = targetL == 0, doneR = targetR == 0;
   resetPID();
+  // Repeatedly measure progress, update odometry and request wheel speeds.
   while (!doneL || !doneR) {
     updateOdometry();
     const unsigned long now = millis();
@@ -45,11 +56,13 @@ bool moveWheels(float leftCm, float rightCm) {
     doneL = doneL || progressL >= targetL;
     doneR = doneR || progressR >= targetR;
     if (doneL && doneR) break;
+    // Brake if a wheel stalls or the overall movement takes too long.
     if (now - start >= MOVEMENT_TIMEOUT_MS ||
         (!doneL && now - progressTimeL >= NO_PROGRESS_TIMEOUT_MS) ||
         (!doneR && now - progressTimeR >= NO_PROGRESS_TIMEOUT_MS)) {
       stopDriving(); Serial.println(F("ERROR: wheel timeout or encoder stall.")); return false;
     }
+    // Ramp speed up, then reduce it as each wheel approaches its target.
     accel = min(accel + ACCEL_STEP_TICKS, MAX_SPEED_TICKS);
     const long speedL = doneL ? 0 : dirL * profiledSpeed(targetL - progressL, accel);
     const long speedR = doneR ? 0 : dirR * profiledSpeed(targetR - progressR, accel);
@@ -62,10 +75,16 @@ bool moveWheels(float leftCm, float rightCm) {
   return true;
 }
 
-/** Drive straight by signed distance (cm); returns movement success. */
+/** Drive both wheels the same distance.
+ * @param distanceCm Signed distance in cm; positive is forward.
+ * @return True on completion; false if movement fails.
+ */
 bool driveDistance(float distanceCm) { return moveWheels(distanceCm, distanceCm); }
 
-/** Rotate about chassis center by signed degrees; positive is CCW. */
+/** Turn about the chassis center using opposite wheel travel.
+ * @param angleDegrees Signed rotation; positive is counterclockwise.
+ * @return True on completion; false if movement fails.
+ */
 bool rotateCCW(float angleDegrees) {
   const float arc = PI * TRACK_WIDTH_CM * angleDegrees / 360.0f;
   return moveWheels(-arc, arc);

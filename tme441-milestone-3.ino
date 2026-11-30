@@ -1,6 +1,6 @@
-/* TME 441 | AC-Team 9 | Milestone 3: Object manipulation
- * Camera-only approach, encoder-controlled driving, servo grip and stepper lift/flip.
- * Upload with RUN_ON_BOOT=false. Open Serial Monitor at 115200 baud.
+/* TME 441 | AC-Team 9 | Milestone 3 hardware test platform
+ * Independent supervised tests; no autonomous motion or mechanism assumptions.
+ * Arduino Mega 2560. Serial Monitor: 115200 baud, one command at a time.
  */
 #include <Encoder.h>
 #include <HUSKYLENS.h>
@@ -10,128 +10,93 @@
 #include "config.h"
 #include "motor_control.h"
 
+// Library objects shared by the supporting .ino files.
 HUSKYLENS cam;
-Servo gripper;
-Stepper pivot(STEPS_PER_REV, IN1, IN3, IN2, IN4);
-
+Servo testServo;
+// Arduino Stepper library needs the IN1, IN3, IN2, IN4 coil order.
+// Physical wires still go from D22-D25 to IN1-IN4 in numerical order.
+Stepper testMotor(STEPS_PER_REV, IN1, IN3, IN2, IN4);
 bool cameraReady = false;
-bool missionUsed = false;
-int servoAngle = 90;
-long pivotPosition = 0;
+int servoAngle = 90; // Last commanded angle, not a measured position.
 
-// Explicit declarations keep Arduino's generated prototypes predictable.
+// Function declarations let the main sketch call the supporting files.
+
 bool initCamera();
 void printCubeReading();
-bool visionSettingsValid();
-bool measureCube(float &gap, float &xMean);
-bool approachCube();
-bool gripSettingsValid();
-bool pivotSettingsValid();
-void moveGripper(int angle);
-void jogGripper(int delta);
-void testStepper();
-bool flipCube();
-void returnPivotEmpty();
+void moveServo(int angle);
+void jogServo(int delta);
+void testServoMotor();
+void releaseStepper();
+void jogStepper(int steps);
+void testStepperMotor();
 bool driveDistance(float distanceCm);
 bool rotateCCW(float angleDegrees);
 void stopDriving();
 void resetOdometry();
 void updateOdometry();
 void printPose();
-void runMission();
+void testDrive(float distanceCm);
+void testTurn(float degrees);
 void printMenu();
 
-/** Initialize electronics without commanding any manipulator movement. */
+/** Set up electronics; do not move the wheels, servo or stepper at startup. */
 void setup() {
-  Serial.begin(115200);
+  Serial.begin(115200); // USB Serial Monitor.
+
+  // Initialize the existing M2 motor drivers and keep the wheels stopped.
   initMotors();
   motorHalt(LMOTOR);
   motorHalt(RMOTOR);
+  // Treat the starting chassis position and heading as the odometry origin.
   resetOdometry();
   resetPID();
-  pivot.setSpeed(STEPPER_RPM);
+  // Prepare stepper speed, but leave its coils off. Servo attaches on command only.
+  testMotor.setSpeed(STEPPER_RPM);
+  releaseStepper();
+  // Camera communication uses the existing Mega Serial3 wiring.
   Serial3.begin(9600);
   cameraReady = initCamera();
   printMenu();
-  if (RUN_ON_BOOT) {
-    delay(3000);
-    runMission();
-  }
 }
 
-/** Dispatch a single Serial Monitor character to a component test or mission. */
+/** Run one independent hardware test for each received command. */
 void loop() {
   if (!Serial.available()) return;
   const char cmd = Serial.read();
+  // Each character runs exactly one independent test. No automatic mission.
   switch (cmd) {
+    case 't': testStepperMotor(); break;
+    case '+': jogStepper(STEPPER_JOG_STEPS); break;
+    case '-': jogStepper(-STEPPER_JOG_STEPS); break;
+    case 'x': releaseStepper(); Serial.println(F("Stepper coils released.")); break;
+    case 's': testServoMotor(); break;
+    case '[': jogServo(-SERVO_JOG_DEG); break;
+    case ']': jogServo(SERVO_JOG_DEG); break;
+    case 'n': moveServo(90); break;
     case 'c': printCubeReading(); break;
     case 'i': cameraReady = initCamera(); break;
-    case '[': if (!missionUsed) jogGripper(-2); break;
-    case ']': if (!missionUsed) jogGripper(2); break;
-    case 'g':
-      if (!missionUsed && gripSettingsValid()) {
-        moveGripper(SERVO_OPEN_DEG);
-        delay(500);
-        moveGripper(SERVO_CLOSED_DEG);
-        delay(500);
-        moveGripper(SERVO_OPEN_DEG);
-      } else Serial.println(F("Grip test locked: check calibration/reset."));
-      break;
-    case 't': if (!missionUsed && pivotPosition == 0) testStepper(); break;
-    case 'f': if (!missionUsed) flipCube(); break;
-    case 'b': if (!missionUsed) returnPivotEmpty(); break;
-    case 'd': if (!missionUsed) { driveDistance(-5.0f); printPose(); } break;
-    case 'a':
-      if (!missionUsed && pivotPosition == 0 && gripSettingsValid() && visionSettingsValid() && cameraReady) {
-        moveGripper(SERVO_OPEN_DEG);
-        approachCube();
-      } else Serial.println(F("Approach locked: check calibration and home position."));
-      break;
-    case 'm': runMission(); break;
+    case 'w': testDrive(DRIVE_TEST_CM); break;
+    case 'd': testDrive(-DRIVE_TEST_CM); break;
+    case 'l': testTurn(TURN_TEST_DEG); break;
+    case 'r': testTurn(-TURN_TEST_DEG); break;
+    case 'p': printPose(); break;
     case '?': printMenu(); break;
-    default: break;
+    case '\r': case '\n': break;
+    default: Serial.println(F("Unknown command. Enter ? for menu.")); break;
   }
+  // Ignore queued characters rather than unexpectedly starting another test.
+  while (Serial.available()) Serial.read();
 }
 
-/** Display available supervised tests. */
+/** Print the available tests and remind the operator about safety. */
 void printMenu() {
-  Serial.println(F("M3: c=camera reading, i=reconnect camera, [ or ]=servo jog"));
-  Serial.println(F("g=grip cycle, t=small stepper test, f=flip, b=return EMPTY pivot"));
-  Serial.println(F("d=reverse 5cm, a=approach only, m=mission, ?=menu"));
-  Serial.println(F("Home pivot manually before reset. Tests are blocking; power cutoff is the emergency stop."));
-}
-
-/** Run one full mission. On failure, stop wheels and retain any payload grip. */
-void runMission() {
-  if (missionUsed || pivotPosition != 0 || !cameraReady ||
-      !visionSettingsValid() || !gripSettingsValid() || !pivotSettingsValid()) {
-    Serial.println(F("MISSION LOCKED: verify camera, all calibrations and home position."));
-    return;
-  }
-  missionUsed = true;
-  stopDriving();
-  moveGripper(SERVO_OPEN_DEG);
-  if (!approachCube()) {
-    stopDriving();
-    Serial.println(F("ABORT: approach failed. No grip or flip attempted."));
-    return;
-  }
-  moveGripper(SERVO_CLOSED_DEG);
-  delay(500);
-  // Open-loop manipulation: no force, position or payload sensor is fitted.
-  if (!flipCube()) {
-    stopDriving();
-    Serial.println(F("ABORT: flip command rejected."));
-    return;
-  }
-  delay(500);
-  if (!driveDistance(CARRY_DISTANCE_CM)) {
-    stopDriving();
-    Serial.println(F("ABORT: carry movement failed. Support payload before power-off."));
-    return;
-  }
-  stopDriving();
-  printPose();
-  Serial.println(F("COMMAND SEQUENCE COMPLETE: verify lift, 90deg flip, no damage and camera clearance."));
-  Serial.println(F("Holding position; support payload before disconnecting power."));
+  Serial.println(F("\n=== MILESTONE 3 HARDWARE TESTS ==="));
+  Serial.println(F("t: stepper forward/reverse; + or -: stepper jog; x: release coils"));
+  Serial.println(F("Servo signal: A8 (digital output)."));
+  Serial.println(F("s: small servo sweep; [ or ]: servo jog; n: servo center"));
+  Serial.println(F("c: camera readings; i: reconnect camera"));
+  Serial.println(F("w: drive forward; d: drive backward; l/r: turn left/right"));
+  Serial.println(F("p: print odometry; ?: menu"));
+  Serial.println(F("No calibration flags. No autonomous mission."));
+  Serial.println(F("Test actuators unloaded. Tests block; physical power cutoff is the emergency stop."));
 }
