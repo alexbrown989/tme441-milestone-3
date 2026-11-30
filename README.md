@@ -1,54 +1,261 @@
+<div align="center">
 
-# Milestone 3 - Object manipulation
+# 🤖 TME 441 Milestone 3
+### AC-Team 9 · Vision-Guided Cube Grip, Lift & Flip
 
-Instructions, documentation, and helper functions for object manipulation.
+![Board](https://img.shields.io/badge/Board-Arduino%20Mega%202560-00979D?logo=arduino&logoColor=white)
+![Camera](https://img.shields.io/badge/Vision-HuskyLens%20Object%20Tracking-orange)
+![Baud](https://img.shields.io/badge/Serial-115200%20baud-blue)
+![Status](https://img.shields.io/badge/Status-Calibration%20Required-yellow)
 
-In this milestone, you will add new hardware to your robot, and control stepper motors and servo motors to manipulate a 3-inch cardboard cube.
-You may also choose to use the ultrasonic distance sensor to detect objects ahead of your robot.
+</div>
 
-## Files
+---
 
-- `tme441-milestone-3.ino` - Main sketch file with testing code and helper functions.
+## 📌 Overview
 
-## Components
+The Arduino Mega uses a **HuskyLens** camera in object tracking mode to find a 3-inch cube and estimate the gap from bounding-box height. Encoder-feedback driving (adapted from Milestone 2) closes the distance in bounded increments. Then:
 
-| Component | Image | Docs |
-|---|---|---|
-| L7805CV Linear 5V voltage regulator | ![Linear regulator](imgs/to220_regulator_128w.png) | [Datasheet](https://www.st.com/content/ccc/resource/technical/document/datasheet/41/4f/b3/b0/12/d4/47/88/CD00000444.pdf/files/CD00000444.pdf/jcr:content/translations/en.CD00000444.pdf) |
-| 28BYJ-48 Stepper motor | ![Stepper motor](imgs/stepper_motor_128w.png) | [Datasheet](https://www.mouser.com/datasheet/2/758/stepd-01-data-sheet-1143075.pdf?srsltid=AYCX9vLhaZkI2lfVT1FpPYCYxSS_wqnWgwGfcByVUugY74J89JWlhx6N) |
-| 5g Hobby servo | ![Servo motor](imgs/micro_servo_128w.png) | [Product page](amazon.com/Smraza-Helicopter-Airplane-Control-Arduino/dp/B07L2SF3R4) |
-| Stepper motor driver | ![Stepper motor driver](imgs/uln2003_driver_board_128w.png) | [Product page](https://www.amazon.com/ELEGOO-28BYJ-48-ULN2003-Stepper-Arduino/dp/B01CP18J4A)
-| HC-SR04 Ultrasonic distance sensor | ![HC-SR04](imgs/hc_sr04_ultrasonic_128w.png) | [Datasheet](https://cdn.sparkfun.com/datasheets/Sensors/Proximity/HCSR04.pdf) |
-| Misc. capacitors |
+- 🦾 A **servo** closes the gripper
+- ⚙️ A **geared stepper** rotates a horizontal pivot to lift and flip the cube 90°
+- ↩️ The robot **reverses 15 cm** while holding it
 
-## Instructions
+> [!IMPORTANT]
+> This is a proposed mechanism and software architecture, **not a verified physical result**. It is a staged integration baseline and is not ready-to-run autonomous code until calibrated. No ultrasonic sensor or AprilTag is required.
 
-### Build a regulated 5V supply on your breadboard
+### Mission Flow
 
-The stepper motor and servo motor are both rated for 5V input, but they require too much current for the Arduino to supply.
-You need to build a circuit on your breadboard that steps the battery voltage down to 5V and doesn't draw current from the Arduino.
-You will do this using a component called a Linear Regulator (L7805CV).
+```mermaid
+flowchart LR
+    A[🔍 Track cube<br/>HuskyLens] --> B[🚗 Approach<br/>bounded encoder moves]
+    B --> C{Gap within<br/>grip window?}
+    C -- No --> B
+    C -- Yes --> D[🦾 Close gripper]
+    D --> E[⚙️ Lift & flip 90°]
+    E --> F[↩️ Reverse 15 cm]
+    F --> G[✅ Hold]
+    B -. lost / off-center .-> X[⛔ Fail-stop]
+```
 
-1. Bulid a voltage regulation circuit on your breadboard following the example given in the datasheet in Figure 4 (Application Circuits).
-2. Test your voltage regulator using a multimeter to confirm that it outputs a stable 5-volt supply.
+---
 
-### Test your stepper motor
+## 📁 Repository Layout
 
-1. Mount the stepper motor driver somewhere on your robot board using nylon standoffs and M3 hardware. (The mounting holes don't match up with the large holes on the board, but you can attach it by just one peg, like you did for the Arduino itself.)
-2. Connect In1, In2, In3, In4 to digital output pins on the Arduino.
-3. Connect your stepper motor driver to your new 5V power supply on the breadboard.
-4. Change the pin numbers In1...In4 in the code to match your chosen Arduino pins.
-5. Uncomment `testStepperMotor();` in the `main()` function to test your stepper motor and confirm that it rotates forwards and backwards by the specified amount.
+```
+tme441-milestone-3/
+├── tme441-milestone-3.ino   # setup, Serial test menu, mission coordination
+├── config.h                 # pins, camera calibration, actuator + mission settings
+├── sensors.ino              # cube tracking and camera gap estimation
+├── navigation.ino           # approach logic, bounded moves, fail-stop
+├── manipulation.ino         # slow servo motion, stepper lift/flip
+├── motor_control.h          # ┐
+├── driving.ino              # ├ adapted Team 9 M2 PID, driving, dead reckoning
+└── odometry.ino             # ┘
+```
 
-### Test your servo motor
+**Changes from M2 drive code:** speed reduced to 450 ticks/s, PID integral bounded, shorter stall/timeout limits. Retest before loading the cube.
 
-1. Connect a servo. Make sure to correct the red wire (V_CC) to your new 5V supply, **not the Arduino's 5V supply**.
-2. Connect the signal wire to any digital pin on the Arduino.
-3. Change PIN to match your chosen Arduino pin.
-4. Uncomment `testServoMotor();` in the `main()` function to test your servo and confirm that it rotates forwards and backwards by about 180 degrees.
+---
 
-### Test your ultrasonic range finder
+## 🚀 Installation
 
-1. Connect your ultrasonic distance sensor. Connect 5V to the Arduino's 5V supply and connect the ECHO and TRIG pins to any two digital pins.
-2. Change ECHO and TRIG to your chosen pins.
-3. Place an object in front of your robot and uncomment `testRangeSensor();` in the `main()` function to test the range finding.
+1. Copy the entire `tme441-milestone-3` sketch folder into the root of your fork.
+2. Remove the original test-only sketch from the repo root so there is **exactly one** active sketch.
+3. Open `tme441-milestone-3/tme441-milestone-3.ino` in Arduino IDE.
+4. Select **Arduino Mega or Mega 2560 / ATmega2560**.
+5. Install libraries: `Encoder`, `Servo`, `Stepper`, `HUSKYLENS` (same as M2).
+6. Upload and open Serial Monitor at **115200 baud**.
+
+> [!NOTE]
+> No automatic movement occurs at boot unless explicitly enabled in `config.h`.
+
+---
+
+## 🔌 Wiring (Mega 2560)
+
+### Existing M2 Connections (keep as-is)
+
+| Device | Pins |
+|---|---|
+| Right motor | DIR `D8` / `D7`, PWM `D9` |
+| Left motor | DIR `D11` / `D12`, PWM `D10` |
+| Right encoder | `D18` / `D2` |
+| Left encoder | `D3` / `D19` |
+| HuskyLens (Serial3) | Camera TX → `D15` (RX3), Camera RX → `D14` (TX3) |
+
+### New Connections
+
+| Device | Connects To |
+|---|---|
+| ULN2003 IN1 / IN2 / IN3 / IN4 | `D22` / `D23` / `D24` / `D25` |
+| ULN2003 power + / − | External regulated 5 V / common GND |
+| Servo signal | `D26` |
+| Servo red / brown (or black) | External regulated 5 V / common GND |
+| Stepper motor | ULN2003 keyed connector |
+| Mega GND | External supply GND |
+
+> [!WARNING]
+> **Power safety**
+> - Do **not** connect the external motor rail to the Arduino 5 V output.
+> - Verify L7805CV input voltage, heat dissipation, and current capacity under combined load (stepper holding + servo peak).
+> - Don't use a rectangular 9 V battery unless its current capability is validated.
+> - Keep an accessible power cutoff. Support the payload before cutting actuator power.
+
+> [!TIP]
+> A single `Servo` instance on the Mega normally uses Timer5, leaving `D9`/`D10` PWM free. Still verify wheel response after attaching it.
+
+---
+
+## ⌨️ Serial Commands
+
+Single-character commands (newline ignored). All commands are **blocking**.
+
+| Key | Action |
+|:---:|---|
+| `t` | Unloaded stepper jog, 32 steps each direction |
+| `[` / `]` | Jog servo ±2° |
+| `g` | Gripper test: open → close → open |
+| `f` | One lift/flip |
+| `b` | Return pivot (only when empty and path is clear) |
+| `d` | Reverse 5 cm |
+| `c` | Read camera bounding-box height |
+| `a` | Approach only |
+| `m` | Full mission (once per reset) |
+
+> [!CAUTION]
+> The physical power cutoff is the emergency stop. There is no serial stop command.
+
+---
+
+## 🛠️ Calibration & Test Sequence
+
+<details open>
+<summary><b>1. Home & Safe Startup</b></summary>
+
+- With power off, place the pivot in the mechanically defined low capture/home position. No limit switch or position feedback is assumed.
+- Disconnect the servo horn/linkage and stepper load before first tests. Support moving assemblies.
+- Power on and open Serial Monitor.
+</details>
+
+<details>
+<summary><b>2. Stepper Check</b> · <code>t</code></summary>
+
+- Confirm coil order and direction.
+- Test the regulator under load. Watch for heat and resets.
+</details>
+
+<details>
+<summary><b>3. Servo / Gripper</b> · <code>[</code> <code>]</code> <code>g</code></summary>
+
+- Jog in 2° steps and verify actual angles and safe travel.
+- Install the horn at a known position. Measure open and gentle-closed commands with padded, compliant jaws.
+- Set `SERVO_OPEN_DEG`, `SERVO_CLOSED_DEG`, then `GRIP_CALIBRATED = true` only after testing.
+- The 1000 to 2000 µs pulse range is a conservative starting point, not a guarantee of travel.
+</details>
+
+<details>
+<summary><b>4. Pivot / Flip</b> · <code>f</code> <code>b</code></summary>
+
+- Determine `FLIP_STEPS` from the actual gear ratio and a measured 90° rotation. **512 steps** is only nominal for direct drive (2048/rev).
+- Confirm direction and clearance with an empty mechanism, then set `PIVOT_CALIBRATED = true`.
+- Avoid forced end stops. Manually restore true home before each reset. Missed steps are not detected.
+</details>
+
+<details>
+<summary><b>5. Drive</b> · <code>d</code></summary>
+
+- Lift the wheels for the first test, then run on the floor with a clear path.
+- Confirm encoders count in the expected direction. Retest under dummy load.
+</details>
+
+<details>
+<summary><b>6. HuskyLens Setup</b></summary>
+
+- Mode: **Object Tracking**, UART **9600**, learn the actual cube as **ID 1**.
+- Plain cardboard may track poorly. Confirm the whole near face stays in the box at every starting distance.
+- Mount the camera above/behind the gripper if needed, with clear view at capture and during carry.
+- A removable visual target may help if allowed, but don't assume permission.
+- Do **not** reuse old AprilTag scale constants.
+</details>
+
+<details>
+<summary><b>7. Vision Gap Calibration</b> · <code>c</code></summary>
+
+Model: **gap = A / height + B**
+
+1. Pick a fixed datum on the robot front so grip capture happens below 5 cm.
+2. At 50 cm and at the closest full-box distance, send `c` several times and record the median height (px).
+3. Set `CAL_GAP_FAR_CM`, `CAL_HEIGHT_FAR_PX`, `CAL_GAP_NEAR_CM`, `CAL_HEIGHT_NEAR_PX`.
+4. Measure `GRIP_GAP_CM` at the safe physical grip position and verify `CAMERA_CENTER_X`.
+5. Set `VISION_CALIBRATED = true` only after measuring.
+6. Validate at 5, 10, 20, 30, 40, 50 cm and near grip. A two-point fit is not proof of accuracy.
+
+Clipped, missing, off-center, or out-of-range boxes are rejected.
+
+> **Close-range fallback:** reposition the camera first. `ENABLE_ENCODER_HANDOFF` is allowed only with a validated `HANDOFF_GAP_CM` inside the calibration range and no more than 5 cm of final blind travel. Don't claim 5 cm start compliance if the cube isn't visible there.
+</details>
+
+<details>
+<summary><b>8. Approach Test</b> · <code>a</code></summary>
+
+- Gripper open, pivot home. Check the actual stopping gap.
+- Tune `GAP_TOLERANCE_CM` and movement speeds/steps as needed.
+- If the cube starts too close or off-center, the robot stops. Fix the setup. (No search pivot, since the cube is specified directly ahead.)
+</details>
+
+<details>
+<summary><b>9. Full Mission</b> · <code>m</code></summary>
+
+- Test grip on a sacrificial cube, then lift/flip under supervision. Check for creases, crumpling, or slipping.
+- Verify camera line of sight in the raised position.
+- Reset at true home, then send `m`. Run once per reset.
+- Set `RUN_ON_BOOT = true` only if untethered start is required **and** the full system has passed testing.
+- Gripper and stepper stay energized after the mission. Support the cube before power-off.
+</details>
+
+### ✅ Calibration Flags Checklist
+
+- [ ] `GRIP_CALIBRATED`
+- [ ] `PIVOT_CALIBRATED`
+- [ ] `VISION_CALIBRATED`
+- [ ] `RUN_ON_BOOT` (only if required)
+
+---
+
+## 📊 Verification Results
+
+Record **measured** results, not guesses.
+
+| Test | Acceptance Criteria | Result |
+|---|---|:---:|
+| 5 V regulator | Within motor/camera voltage limits under load; acceptable temperature | ⏳ TBD |
+| Approach (5, 10, 20, 35, 50 cm × 3 trials) | Detects and stops in capture window, no collision | ⏳ TBD |
+| Grip (50 g test cube) | No slip or damage | ⏳ TBD |
+| Lift / flip | Clears floor; 90° rotation; new face on top | ⏳ TBD |
+| Carry | 15 cm reverse; cube stays off floor | ⏳ TBD |
+| Camera clearance | Unobstructed view while holding cube | ⏳ TBD |
+| Fault test (cube removed) | No blind movement | ⏳ TBD |
+
+---
+
+## ⚠️ Known Limitations
+
+- No feedback for grip force, actual flip angle, missed steps, payload presence, or camera clearance. Rely on mechanical checks and repeated trials.
+- Camera-only approach with **no obstacle avoidance**.
+- Mechanical load, gear ratio, and servo calibration are not supplied.
+- Verify every pin assignment and actuator mapping against the real robot.
+
+### 📝 Before Submission
+
+- [ ] Team member list
+- [ ] Design sketches
+- [ ] Mechanical torque / grip analysis
+- [ ] Final report
+
+---
+
+## 🔗 References
+
+- [Prior Team 9 code (Milestone 2)](https://github.com/Kayakgirl365/team9-milestone-2)
+- [Instructor starter repo](https://github.com/dashdotrobot/tme441-milestone-3)
+- [HuskyLens object tracking docs](https://wiki.dfrobot.com/sen0305/docs/22634)
