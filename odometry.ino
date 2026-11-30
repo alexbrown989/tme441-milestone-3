@@ -1,0 +1,41 @@
+/* Adapted from Team 9 M2 dead reckoning; retains midpoint integration. */
+float poseX = 0.0f, poseY = 0.0f, poseTheta = 0.0f;
+long previousLeftTicks = 0, previousRightTicks = 0;
+bool odometryStarted = false;
+
+/** Wrap heading (radians) to [-pi, pi]. */
+float wrapAngle(float angle) {
+  while (angle > PI) angle -= 2.0f * PI;
+  while (angle < -PI) angle += 2.0f * PI;
+  return angle;
+}
+
+/** Define current robot center and heading as origin. */
+void resetOdometry() {
+  poseX = poseY = poseTheta = 0.0f;
+  previousLeftTicks = enc_l.read(); previousRightTicks = enc_r.read();
+  odometryStarted = true;
+}
+
+/** Integrate wheel increments into estimated chassis position and heading. */
+void updateOdometry() {
+  if (!odometryStarted) return;
+  const long left = enc_l.read(), right = enc_r.read();
+  const float cmPerTick = PI * WHEEL_DIAMETER_CM / ENCODER_TICKS_PER_WHEEL_REV;
+  const float dl = (left - previousLeftTicks) * cmPerTick;
+  const float dr = (right - previousRightTicks) * cmPerTick;
+  previousLeftTicks = left; previousRightTicks = right;
+  const float ds = (dl + dr) / 2.0f;
+  const float dt = (dr - dl) / TRACK_WIDTH_CM;
+  poseX += ds * cosf(poseTheta + dt / 2.0f);
+  poseY += ds * sinf(poseTheta + dt / 2.0f);
+  poseTheta = wrapAngle(poseTheta + dt);
+}
+
+/** Print estimated pose; not an independent physical measurement. */
+void printPose() {
+  updateOdometry();
+  Serial.print(F("X_cm=")); Serial.print(poseX, 1);
+  Serial.print(F(" Y_cm=")); Serial.print(poseY, 1);
+  Serial.print(F(" heading_deg=")); Serial.println(poseTheta * 180.0f / PI, 1);
+}

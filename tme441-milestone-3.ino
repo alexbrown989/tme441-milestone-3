@@ -1,135 +1,137 @@
-/* TME 441
-*  Milestone 3 - Object manipulation
-*
-*  This template includes example code to test your stepper and servo motors.
-*  Once you are done testing, you should create your own Arduino sketch and
-*  import the rest of your reusable code (motor_control.h and other *.ino files).
-*
-*  @author Matthew Ford
-*  @version 2026
-*/
-#include <Stepper.h>
+/* TME 441 | AC-Team 9 | Milestone 3: Object manipulation
+ * Camera-only approach, encoder-controlled driving, servo grip and stepper lift/flip.
+ * Upload with RUN_ON_BOOT=false. Open Serial Monitor at 115200 baud.
+ */
+#include <Encoder.h>
+#include <HUSKYLENS.h>
 #include <Servo.h>
+#include <Stepper.h>
+#include <math.h>
+#include "config.h"
+#include "motor_control.h"
 
-// Global variables for the stepper motor homing function (see below)
-volatile bool swPressed = false;  // Flag to indicate if the limit switch is pressed
+HUSKYLENS cam;
+Servo gripper;
+Stepper pivot(STEPS_PER_REV, IN1, IN3, IN2, IN4);
 
-// Initialize stepper motor with 2048 steps per revolution
-// Replace In1, In2, In3, In4 with the pin numbers connected to the stepper motor driver
-Stepper stm(2048, In1, In3, In2, In4);
+bool cameraReady = false;
+bool missionUsed = false;
+int servoAngle = 90;
+long pivotPosition = 0;
 
-// Initialize servo motor
-Servo svm;
+// Explicit declarations keep Arduino's generated prototypes predictable.
+bool initCamera();
+void printCubeReading();
+bool visionSettingsValid();
+bool measureCube(float &gap, float &xMean);
+bool approachCube();
+bool gripSettingsValid();
+bool pivotSettingsValid();
+void moveGripper(int angle);
+void jogGripper(int delta);
+void testStepper();
+bool flipCube();
+void returnPivotEmpty();
+bool driveDistance(float distanceCm);
+bool rotateCCW(float angleDegrees);
+void stopDriving();
+void resetOdometry();
+void updateOdometry();
+void printPose();
+void runMission();
+void printMenu();
 
-int main() {
-  init();
-
-  // Initialize communication interfaces
-  Serial.begin(115200);  // USB serial for debugging
-
-  /* Initialize the servo motor
-  Replace PIN with the pin number connected to the servo motor control signal.
-  The second and third parameters specify the minimum and maximum pulse widths
-  corresponding to 0 and 180 degrees. If your servo motor does not turn far
-  enough, try adjusting these values.
-   */
-  svm.attach(PIN, 500, 2500);
-
-  // Testing functions. Uncomment the one you want to test.
-  testStepperMotor();
-  //testServoMotor();
-  //testRangeSensor();
-
-}
-
-/*******************************************************************************
- * Testing functions
- *******************************************************************************/
-
-// Test the stepper motor by rotating it 1 revolution clockwise and counterclockwise
-void testStepperMotor() {
-  stm.setSpeed(10);  // Set speed to 10 RPM
-  while (true) {
-    stm.step(2048);  // Rotate 1 revolution clockwise
-    delay(1000);     // Wait for 1 second
-    stm.step(-2048); // Rotate 1 revolution counterclockwise
-    delay(1000);     // Wait for 1 second
+/** Initialize electronics without commanding any manipulator movement. */
+void setup() {
+  Serial.begin(115200);
+  initMotors();
+  motorHalt(LMOTOR);
+  motorHalt(RMOTOR);
+  resetOdometry();
+  resetPID();
+  pivot.setSpeed(STEPPER_RPM);
+  Serial3.begin(9600);
+  cameraReady = initCamera();
+  printMenu();
+  if (RUN_ON_BOOT) {
+    delay(3000);
+    runMission();
   }
 }
 
-// Test the servo motor by moving it between 0 and 180 degrees
-void testServoMotor() {
-  while (true) {
-    svm.write(0);    // Move servo to 0 degrees
-    delay(1000);     // Wait for servo to finish moving
-    svm.write(180);  // Move servo to 180 degrees
-    delay(1000);
+/** Dispatch a single Serial Monitor character to a component test or mission. */
+void loop() {
+  if (!Serial.available()) return;
+  const char cmd = Serial.read();
+  switch (cmd) {
+    case 'c': printCubeReading(); break;
+    case 'i': cameraReady = initCamera(); break;
+    case '[': if (!missionUsed) jogGripper(-2); break;
+    case ']': if (!missionUsed) jogGripper(2); break;
+    case 'g':
+      if (!missionUsed && gripSettingsValid()) {
+        moveGripper(SERVO_OPEN_DEG);
+        delay(500);
+        moveGripper(SERVO_CLOSED_DEG);
+        delay(500);
+        moveGripper(SERVO_OPEN_DEG);
+      } else Serial.println(F("Grip test locked: check calibration/reset."));
+      break;
+    case 't': if (!missionUsed && pivotPosition == 0) testStepper(); break;
+    case 'f': if (!missionUsed) flipCube(); break;
+    case 'b': if (!missionUsed) returnPivotEmpty(); break;
+    case 'd': if (!missionUsed) { driveDistance(-5.0f); printPose(); } break;
+    case 'a':
+      if (!missionUsed && pivotPosition == 0 && gripSettingsValid() && visionSettingsValid() && cameraReady) {
+        moveGripper(SERVO_OPEN_DEG);
+        approachCube();
+      } else Serial.println(F("Approach locked: check calibration and home position."));
+      break;
+    case 'm': runMission(); break;
+    case '?': printMenu(); break;
+    default: break;
   }
 }
 
-// Get range to target with ultrasonic sensor and print to serial monitor
-void testRangeSensor() {
-  while (true) {
-    int range = rangeToTarget();
-    Serial.print("Range to target: ");
-    Serial.print(range);
-    Serial.println(" cm");
-    delay(1000);
+/** Display available supervised tests. */
+void printMenu() {
+  Serial.println(F("M3: c=camera reading, i=reconnect camera, [ or ]=servo jog"));
+  Serial.println(F("g=grip cycle, t=small stepper test, f=flip, b=return EMPTY pivot"));
+  Serial.println(F("d=reverse 5cm, a=approach only, m=mission, ?=menu"));
+  Serial.println(F("Home pivot manually before reset. Tests are blocking; power cutoff is the emergency stop."));
+}
+
+/** Run one full mission. On failure, stop wheels and retain any payload grip. */
+void runMission() {
+  if (missionUsed || pivotPosition != 0 || !cameraReady ||
+      !visionSettingsValid() || !gripSettingsValid() || !pivotSettingsValid()) {
+    Serial.println(F("MISSION LOCKED: verify camera, all calibrations and home position."));
+    return;
   }
-}
-
-/*******************************************************************************
- * Helper functions
- *******************************************************************************/
-
-/**
- * Home a stepper motor by rotating until the limit switch is triggered,
- * then backing off slightly to release the switch and establish a known start position.
- * 
- * @param s1 The stepper motor object to home
- * @param SWITCH_PIN The pin number connected to the limit switch
- */
-void findStepperHome(Stepper s1, int SWITCH_PIN) {
-
-  s1.setSpeed(10);  // Set speed to 10 RPM
-
-  // Initialize the limit switch
-  pinMode(SWITCH_PIN, INPUT_PULLUP);
-  attachInterrupt(digitalPinToInterrupt(SWITCH_PIN), toggleSwitch, FALLING);
-
-  while (!swPressed) {
-    s1.step(5);  // Rotate by a small increment
+  missionUsed = true;
+  stopDriving();
+  moveGripper(SERVO_OPEN_DEG);
+  if (!approachCube()) {
+    stopDriving();
+    Serial.println(F("ABORT: approach failed. No grip or flip attempted."));
+    return;
   }
-
-  s1.step(-10);  // Reverse a small amount to unpress the switch
-
-  // Detach the interrupt to prevent further triggering
-  detachInterrupt(digitalPinToInterrupt(SWITCH_PIN));
-}
-
-// Interrupt to toggle limit switch
-void toggleSwitch() {
-  swPressed = true;
-}
-
-/**
- * Measure range to target with ultrasonic sensor
- * @return Range to target in centimeters
- */
-int rangeToTarget() {
-  const int TRIG = 2;  // Pin connected to the ultrasonic sensor TRIG
-  const int ECHO = 3;  // Pin connected to the ultrasonic sensor ECHO
-
-  pinMode(TRIG, OUTPUT);
-  pinMode(ECHO, INPUT);
-
-  // Send trigger pulse
-  digitalWrite(TRIG, HIGH);
-  delayMicroseconds(15);
-  digitalWrite(TRIG, LOW);
-
-  // Measure echo pulse
-  long dt = pulseIn(ECHO, HIGH);
-
-  return dt / 58;  // Estimate range to target
+  moveGripper(SERVO_CLOSED_DEG);
+  delay(500);
+  // Open-loop manipulation: no force, position or payload sensor is fitted.
+  if (!flipCube()) {
+    stopDriving();
+    Serial.println(F("ABORT: flip command rejected."));
+    return;
+  }
+  delay(500);
+  if (!driveDistance(CARRY_DISTANCE_CM)) {
+    stopDriving();
+    Serial.println(F("ABORT: carry movement failed. Support payload before power-off."));
+    return;
+  }
+  stopDriving();
+  printPose();
+  Serial.println(F("COMMAND SEQUENCE COMPLETE: verify lift, 90deg flip, no damage and camera clearance."));
+  Serial.println(F("Holding position; support payload before disconnecting power."));
 }
