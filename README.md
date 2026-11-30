@@ -1,7 +1,7 @@
 TME 441 Milestone 3 — AC-Team 9
 Team: AC-Team 9
-Members: [Enter all team members and GitHub usernames before submission.]
-Solution
+
+Solution:
 The Arduino Mega uses a HuskyLens camera in object tracking mode to locate the 3-inch cube and estimate the gap from bounding-box height. Encoder-feedback driving adapted from Milestone 2 approaches in bounded increments. A servo closes the gripper, a geared stepper rotates a horizontal pivot to lift and flip the cube 90 degrees, and the robot reverses 15 cm while holding it. This is a proposed mechanism and software architecture, not a verified physical result. There is no ultrasonic sensor or AprilTag requirement.
 Files and installation
 Copy the entire tme441-milestone-3 sketch folder into the root of your fork. Remove the original test-only sketch if it is also in the repo root, so there is exactly one active sketch. Open tme441-milestone-3/tme441-milestone-3.ino in Arduino IDE. Select Arduino Mega or Mega 2560 / ATmega2560. Install Encoder, Servo, Stepper and HUSKYLENS (the same HUSKYLENS library as M2). Upload and open Serial Monitor at 115200 baud. No automatic movement occurs at boot unless explicitly enabled in config.h.
