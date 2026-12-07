@@ -89,7 +89,7 @@ bool runCubeMission() {
   delay(FLIP_SETTLE_MS);
   // Retreat before lowering the claw so it cannot hit the placed cube.
   float retreat = finalTravel > 0 ? finalTravel : STAGING_DEPTH_CM - GRIP_DEPTH_CM;
-  if (!driveDistance(-retreat) || !shiftSideways(-shift)) return false;
+  if (!driveDistance(-retreat) return false;
   moveServo(SERVO_DOWN); delay(SERVO_SETTLE_MS);
   stopDriving();
   Serial.println(F("Sequence complete. Inspect lift, flip, damage and camera visibility."));
