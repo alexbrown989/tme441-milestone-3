@@ -46,8 +46,26 @@ void jogStepper(int steps) {
   Serial.print(F("Stepper steps commanded: ")); Serial.println(steps);
 }
 
-/** Move by the configured close and open steps. Inputs/return: none. */
+/** Open or close once, based on the last commanded position.
+ * @param open True opens, false closes. @return False if position is unknown.
+ * The stepper has no position sensor; this does not prove actual movement.
+ */
+bool setClawOpen(bool open) {
+  if (!clawStateKnown) {
+    Serial.println(F("Claw position unknown. Reset with configured physical starting position."));
+    return false;
+  }
+  if (clawIsOpen != open) {
+    jogStepper(open ? OPEN_STEPS : CLOSE_STEPS);
+    clawIsOpen = open;
+  }
+  Serial.println(open ? F("Claw commanded OPEN") : F("Claw commanded CLOSED"));
+  return true;
+}
+
+/** Test close/open from a known open position. Return: none. */
 void testStepperMotor() {
-  jogStepper(CLOSE_STEPS); delay(500);
-  jogStepper(OPEN_STEPS);
+  if (!setClawOpen(true) || !setClawOpen(false)) return;
+  delay(500);
+  setClawOpen(true);
 }

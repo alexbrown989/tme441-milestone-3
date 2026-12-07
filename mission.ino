@@ -1,5 +1,5 @@
 /* MILESTONE 3 | Ultrasonic approach, geared claw, string/pivot lift.
- * Start with claw physically open, cube in front of sonar, clear floor/rear.
+ * Start with configured physical claw position, cube in front of sonar, clear floor/rear.
  * Sonar measures range, not sideways position. No camera required for M3.
  */
 
@@ -43,7 +43,10 @@ bool approachCube(float &shiftCm, float &finalCm) {
   shiftCm = finalCm = 0;
   stopDriving();
   if (GRIP_DEPTH_CM < 2 || STAGING_DEPTH_CM <= GRIP_DEPTH_CM + STAGING_TOL_CM ||
-      fabsf(CLAW_LEFT_OFFSET_CM) > 15) return false;
+      fabsf(CLAW_LEFT_OFFSET_CM) > 15 || !clawStateKnown) return false;
+  // Lower and open BEFORE the wheels move. Do not over-open an already open claw.
+  moveServo(SERVO_DOWN); delay(SERVO_SETTLE_MS);
+  if (!setClawOpen(true)) return false;
   float depth = 0;
   // If sonar already points along the claw, no offset maneuver is needed.
   if (fabsf(CLAW_LEFT_OFFSET_CM) < 0.25f) return reachSonarGap(GRIP_DEPTH_CM, depth);
@@ -68,11 +71,10 @@ bool testCubeApproach() {
  */
 bool runCubeMission() {
   float shift, finalTravel;
-  moveServo(SERVO_DOWN); delay(SERVO_SETTLE_MS);
   if (!approachCube(shift, finalTravel)) return false;
 
   Serial.println(F("GRIP: geared stepper closes claw"));
-  jogStepper(CLOSE_STEPS); // Maintain holding torque.
+  if (!setClawOpen(false)) return false; // Maintain holding torque.
   Serial.println(F("LIFT: servo pulls string around pivot"));
   moveServo(SERVO_LIFT); delay(SERVO_SETTLE_MS);
   Serial.println(F("CARRY: backward then forward"));
@@ -83,7 +85,8 @@ bool runCubeMission() {
   }
   // Same lift angle is used for gravity-assisted release. Verify it actually tips.
   Serial.println(F("FLIP: release at lift angle"));
-  jogStepper(OPEN_STEPS); delay(FLIP_SETTLE_MS);
+  if (!setClawOpen(true)) return false;
+  delay(FLIP_SETTLE_MS);
   // Retreat before lowering the claw so it cannot hit the placed cube.
   float retreat = finalTravel > 0 ? finalTravel : STAGING_DEPTH_CM - GRIP_DEPTH_CM;
   if (!driveDistance(-retreat) || !shiftSideways(-shift)) return false;

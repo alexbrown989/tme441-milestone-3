@@ -22,6 +22,8 @@ bool cameraReady = false, tagMode = false;
 struct TagPose { int status; float range, heading; int xCenter, height; };
 struct CubePose { int status; float depth, left; int x, height; };
 int servoAngle = 90; // Last commanded angle, not a measured position.
+bool clawIsOpen = CLAW_STARTS_OPEN; // Last commanded position, not sensor feedback.
+bool clawStateKnown = true; // False after releasing coils; reset with known position.
 
 // Function declarations let the main sketch call the supporting files.
 
@@ -49,6 +51,7 @@ bool runCubeMission();
 void testServoMotor();
 void releaseStepper();
 void jogStepper(int steps);
+bool setClawOpen(bool open);
 void testStepperMotor();
 bool driveDistance(float distanceCm);
 bool rotateCCW(float angleDegrees);
@@ -91,9 +94,10 @@ void loop() {
   // One command at a time; no motion automatically at startup.
   switch (cmd) {
     case 't': testStepperMotor(); break;
-    case '+': jogStepper(CLOSE_STEPS); break;
-    case '-': jogStepper(OPEN_STEPS); break;
-    case 'x': releaseStepper(); Serial.println(F("Stepper coils released.")); break;
+    case '+': setClawOpen(false); break;
+    case '-': setClawOpen(true); break;
+    case 'x': releaseStepper(); clawStateKnown = false;
+      Serial.println(F("Coils released. Reset with claw in its configured starting position.")); break;
     case 's': testServoMotor(); break;
     case '[': moveServo(0); break;
     case ']': moveServo(180); break;
@@ -131,14 +135,14 @@ void loop() {
 /** Print the available tests and remind the operator about safety. */
 void printMenu() {
   Serial.println(F("\n=== MILESTONE 3 HARDWARE TESTS ==="));
-  Serial.println(F("t: stepper close/open test; +/-: signed close/open travel; x: release coils"));
+  Serial.println(F("t: close/open test; +: close; -: open; x: release coils (reset needed)"));
   Serial.println(F("Servo signal: see config.h."));
   Serial.println(F("s: servo sweep; [: 0 deg; ]: 180 deg; n: center; g135: exact angle"));
   Serial.println(F("c: cube pixels; i: cube mode/reconnect; k: tag mode; v: tag verification"));
   Serial.println(F("u: ultrasonic range; a: ultrasonic+encoder approach; m: full cube mission"));
   Serial.println(F("w: drive forward; d: drive backward; l/r: turn left/right"));
   Serial.println(F("p: print odometry; ?: menu"));
-  Serial.println(F("No motion on boot. Start with claw open; clear floor before m."));
+  Serial.println(F("No motion on boot. Match CLAW_STARTS_OPEN to physical claw; clear floor before m."));
   Serial.println(F("M2/M4: k then 1/2/3 approach tag; M old mission; h return home."));
   Serial.println(F("Test actuators unloaded. Tests block; physical power cutoff is the emergency stop."));
 }

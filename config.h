@@ -9,7 +9,8 @@ const uint8_t SERVO_PIN = A8;
 const uint8_t SONAR_TRIG = 22, SONAR_ECHO = 23; // HC-SR04; confirm wiring.
 
 // 2. MANIPULATION: change these first.
-const int CLOSE_STEPS = 2048; // Geared claw closing travel. Signed; negative reverses.
+const int CLOSE_STEPS = -2048; // Negative CLOSES on our robot; positive opens.
+const bool CLAW_STARTS_OPEN = true; // Match physical claw at power-on; false if known closed.
 const int STEPPER_RPM = 15;   // Claw speed; start at 10-15 RPM. Reduce if it stalls.
 const int SERVO_LIFT = 180;   // Pivot lift / gravity-flip angle, 0-180 degrees.
 const int SERVO_DOWN = 0;     // Lowered pivot reference, 0-180 degrees; verify.
@@ -24,10 +25,10 @@ const unsigned long FLIP_SETTLE_MS = 1000; // Wait for cube to settle after rele
 
 // 3. ULTRASONIC CUBE APPROACH (no camera calibration required).
 // All depth measurements are from the ultrasonic sensor FACE to the cube FACE.
-const float GRIP_DEPTH_CM = 10.0f; // Measure at the correct gripping position.
+const float GRIP_DEPTH_CM = 20.0f; // Initial estimate from 20 cm claw length. Measure actual grip depth.
 const float STAGING_DEPTH_CM = 30.0f; // Clearance for sideways alignment turns.
 // Positive means claw is LEFT of sonar. Assumes sonar is in line with camera.
-const float CLAW_LEFT_OFFSET_CM = 5.08f; // Set to 0 if sonar is centered on claw.
+const float CLAW_LEFT_OFFSET_CM = 5.5f; // Measured camera-to-claw; assumes sonar aligns with camera.
 const float SONAR_OFFSET_CM = 0.0f; // Add measured ruler minus reported distance.
 const float STAGING_TOL_CM = 1.0f; // Distance tolerance for staging / direct approach.
 const float MAX_APPROACH_STEP_CM = 25.0f; // Remeasure after each bounded drive.
