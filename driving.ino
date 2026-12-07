@@ -1,13 +1,14 @@
 /* Adapted from Team 9 M2 driving.ino: same wheel geometry and encoder control,
- * but reduced speed and shorter timeouts for the cardboard payload.
+ * with the original M2 acceleration and deceleration profile.
  */
 // Requested encoder speeds (ticks/sec) and acceleration/deceleration settings.
-const long MAX_SPEED_TICKS = 450L;
+const long MAX_SPEED_TICKS = DRIVE_SPEED_TICKS;
 const long MIN_SPEED_TICKS = 180L;
 const long ACCEL_STEP_TICKS = 30L;
-const long RAMP_DOWN_TICKS = 300L;
-const unsigned long MOVEMENT_TIMEOUT_MS = 15000UL;
-const unsigned long NO_PROGRESS_TIMEOUT_MS = 2500UL;
+const long RAMP_DOWN_TICKS = 1500L;
+const unsigned long MOVEMENT_TIMEOUT_MS = 60000UL;
+const unsigned long NO_PROGRESS_TIMEOUT_MS = 3000UL;
+long driveSpeedLimit = MAX_SPEED_TICKS; // Normal driving speed, including manual tests.
 
 /** Brake both wheels and update dead reckoning. */
 void stopDriving() {
@@ -22,8 +23,8 @@ void stopDriving() {
  */
 long profiledSpeed(long remaining, long accelSpeed) {
   if (remaining <= 0) return 0;
-  const long decelSpeed = remaining >= RAMP_DOWN_TICKS ? MAX_SPEED_TICKS :
-    MIN_SPEED_TICKS + (MAX_SPEED_TICKS - MIN_SPEED_TICKS) * remaining / RAMP_DOWN_TICKS;
+  const long decelSpeed = remaining >= RAMP_DOWN_TICKS ? driveSpeedLimit :
+    MIN_SPEED_TICKS + (driveSpeedLimit - MIN_SPEED_TICKS) * remaining / RAMP_DOWN_TICKS;
   return min(accelSpeed, decelSpeed);
 }
 
@@ -34,6 +35,7 @@ long profiledSpeed(long remaining, long accelSpeed) {
  */
 bool moveWheels(float leftCm, float rightCm) {
   stopDriving();
+  if (!isfinite(leftCm) || !isfinite(rightCm) || fabsf(leftCm) > 300 || fabsf(rightCm) > 300) return false;
   // Convert the requested physical distance to an encoder count.
   const float ticksPerCm = ENCODER_TICKS_PER_WHEEL_REV / (PI * WHEEL_DIAMETER_CM);
   const long targetL = lroundf(fabsf(leftCm) * ticksPerCm);
@@ -63,7 +65,7 @@ bool moveWheels(float leftCm, float rightCm) {
       stopDriving(); Serial.println(F("ERROR: wheel timeout or encoder stall.")); return false;
     }
     // Ramp speed up, then reduce it as each wheel approaches its target.
-    accel = min(accel + ACCEL_STEP_TICKS, MAX_SPEED_TICKS);
+    accel = min(accel + ACCEL_STEP_TICKS, driveSpeedLimit);
     const long speedL = doneL ? 0 : dirL * profiledSpeed(targetL - progressL, accel);
     const long speedR = doneR ? 0 : dirR * profiledSpeed(targetR - progressR, accel);
     updatePID(speedL, speedR, false);

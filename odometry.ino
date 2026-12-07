@@ -46,3 +46,24 @@ void printPose() {
   Serial.print(F(" Y_cm=")); Serial.print(poseY, 1);
   Serial.print(F(" heading_deg=")); Serial.println(poseTheta * 180.0f / PI, 1);
 }
+
+/** Return to the estimated starting position, then restore the original heading.
+ * @return True if the encoder-estimated position and heading are within tolerance.
+ * Requires a clear path; encoder odometry cannot detect obstacles or wheel slip.
+ */
+bool returnHome() {
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    updateOdometry();
+    float distance = hypotf(poseX, poseY);
+    if (distance <= 5.0f) break;
+    if (distance > 300.0f) return false;
+    float turn = wrapAngle(atan2f(-poseY, -poseX) - poseTheta) * 180.0f / PI;
+    if (!rotateCCW(turn) || !driveDistance(distance)) return false;
+  }
+  updateOdometry();
+  float correction = wrapAngle(-poseTheta) * 180.0f / PI;
+  if (fabsf(correction) > 1.0f && !rotateCCW(correction)) return false;
+  stopDriving();
+  printPose();
+  return hypotf(poseX, poseY) <= 5.0f && fabsf(poseTheta * 180.0f / PI) <= 5.0f;
+}
