@@ -85,6 +85,10 @@ void setup() {
   Serial3.begin(9600);
   initCamera(false);
   printMenu();
+
+  delay(3000);       // Wait 3 seconds before starting
+  runCubeMission();  // Automatically run Milestone 3
+  
 }
 
 /** Run one explicitly requested test or mission. */
