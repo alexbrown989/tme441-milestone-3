@@ -302,7 +302,7 @@ If `CLAW_LEFT_OFFSET_CM` is about zero, steps 2 and 3 are skipped and the sonar 
 - No obstacle avoidance. Front and rear paths must be clear.
 - If a carry move fails, the claw stays closed and powered. Support the cube before recovering.
 - Cube camera depth (`CUBE_RANGE_SCALE`) is approximate and not used by the mission.
-
+- Robot had potential to collide with a block at (0,0) **RESOLVED**: Implemented an intial scan at (0,0) to identify if any blocks are in the general proximity to prevent collision
 ---
 
 ## 🔗 References
